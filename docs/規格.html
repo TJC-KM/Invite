@@ -197,7 +197,7 @@ ul.plain li::before{
 
 <div class="wrap">
 
-<div class="eyebrow">Build Spec · Rev 14 · 已上線</div>
+<div class="eyebrow">Build Spec · Rev 15 · 已上線</div>
 <h1>邀請卡系統規格</h1>
 <p class="lede">
   個人化邀請卡的資料結構、命名規則與建置步驟。
@@ -206,6 +206,7 @@ ul.plain li::before{
 </p>
 
 <div class="verdict">
+  <p><b>Rev 15：部署前的檢查放進 repo。</b><code>npm run scan</code> 找出用到卻忘了 import 的函式——「我要參加」壞了五天就是這種錯。以前放在暫存區，換電腦就沒了。見第 2 節。</p>
   <p><b>Rev 14：「教會官網」只連 Canva 的網站。</b>邀請卡、說說主的恩典、活動公開頁、連結失效頁、
   請稍後再試、根網址轉址——六個地方共用一個函式，只看設定檔的 <code>CHURCH_SITE</code>。
   要換教會官網只改那一行。見第 11 節 2026-10-13 定案。</p>
@@ -324,6 +325,10 @@ Workers 幾乎沒有冷啟動，而且跑在離使用者最近的節點上。</p
   而拆完做的回歸測試<b>只打了 GET</b>（卡片、admin、公開頁、圖片），沒有打任何一支會寫東西的 POST。</p>
   <p>教訓寫在這裡：<b>之後不管改哪一邊，兩套系統會寫入的按鈕都要一起打一遍</b>——
   修改邀請、我要參加、改狀態、存草稿、送出、留名建列。</p>
+  <p>另外有一支檢查放在 repo 裡：部署前跑 <code>npm run scan</code>（<code>tools/scan.cjs</code>），
+  列出「呼叫了，卻沒宣告也沒 import」的函式。CODE_RE 那種錯打包時不會報，這支抓得到——
+  故意拿掉一個 import 測過。它是粗略的文字比對（先清掉字串、正規式、註解再找），不能取代上面那一遍實測。
+  2026-12-16 從暫存區搬進 repo，兩台電腦都能用。</p>
 </div>
 
 <div class="warn">
@@ -1287,7 +1292,7 @@ LINE 訊息會變成「簡嘉雯<b>平安平安</b>，我是…」。</p>
 </ul>
 
 <div class="foot">
-  規格 Rev 14 · 2026-10-13（依實際完成的系統回填）
+  規格 Rev 15 · 2026-12-16（依實際完成的系統回填）
 
 
 
