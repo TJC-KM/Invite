@@ -5,7 +5,8 @@
   "description": "黎明教會 個人化邀請卡（Cloudflare Worker + Google 試算表）",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "scan": "node tools/scan.cjs"
   },
   "devDependencies": {
     "wrangler": "^4"
