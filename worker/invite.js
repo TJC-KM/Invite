@@ -9,6 +9,7 @@ import EVENT_HTML from "./event.html";
 import { readSheet, updateCell, appendRow, listFolder, fetchFile, thumbnailUrl,
          標題列, 寫標題列, appendRows, 分頁們, 新增分頁, 刪除列 } from "./google.js";
 import { fill, esc, json, notFound, isPreviewBot, 欄名, 產生代碼, 台北時間, 台北日期, 時間鍵, 代入, 連結化, CODE_RE, 教會網站 } from "./lib.js";
+import { docx段落 } from "./docx.js";
 
 /* ── 對外的入口 ─────────────────────────────────
    index.js 只認得路徑，剩下的都在這個檔案裡
@@ -72,9 +73,12 @@ async function loadInvite(code, env) {
 const 維護頁快取秒 = 30;
 let 維護頁快取 = null;   // { cfg, 時 }
 
+// 設定裡多了東西就換號碼。沿用舊的，部署後兩分鐘內會讀到少了新東西的舊設定
+const 設定快取鍵 = "cfg:v2";
+
 async function 清設定快取(env) {
   維護頁快取 = null;
-  if (env.CACHE) await env.CACHE.delete("cfg:v1");
+  if (env.CACHE) await env.CACHE.delete(設定快取鍵);
 }
 
 
@@ -83,7 +87,7 @@ async function loadConfig(env, { 即時 = false, 短快取 = false } = {}) {
     return 維護頁快取.cfg;
   }
   if (env.CACHE && !即時 && !短快取) {
-    const hit = await env.CACHE.get("cfg:v1", "json");
+    const hit = await env.CACHE.get(設定快取鍵, "json");
     if (hit) return hit;
   }
 
@@ -109,10 +113,12 @@ async function loadConfig(env, { 即時 = false, 短快取 = false } = {}) {
     catch (e) { return []; } // 列不出來就算了，有填 ID 的照樣能用
   };
 
-  const [檔案清單, 海報清單] = await Promise.all([
+  const [檔案清單, 海報清單, 見證清單] = await Promise.all([
     // 影片列的「檔案」是網址，本來就不是 ID，不能拿它來判斷要不要列資料夾
     附件.some((a) => !是影片(a) && !是ID(a.檔案)) ? 列資料夾(env.ATTACH_FOLDER) : [],
     活動.some((e) => e.海報 && !是ID(e.海報)) ? 列資料夾(env.POSTER_FOLDER) : [],
+    // 活動回顧的見證。福音組把 FB 專頁的見證稿放這裡，檔名帶日期
+    列資料夾(env.TESTIMONY_FOLDER),
   ]);
 
   // 影片沒填名稱就去 YouTube 問一次標題。問到的存三十天——
@@ -124,10 +130,10 @@ async function loadConfig(env, { 即時 = false, 短快取 = false } = {}) {
       if (id) a.名稱 = await 影片標題(env, id);
     }));
 
-  const cfg = { 活動, 模板, 附件, 文案, 檔案清單, 海報清單 };
+  const cfg = { 活動, 模板, 附件, 文案, 檔案清單, 海報清單, 見證清單 };
   維護頁快取 = { cfg, 時: Date.now() };   // 剛讀到的就是最新的，維護頁也順便用
   if (env.CACHE) {
-    await env.CACHE.put("cfg:v1", JSON.stringify(cfg), { expirationTtl: CACHE_TTL }).catch(() => {});
+    await env.CACHE.put(設定快取鍵, JSON.stringify(cfg), { expirationTtl: CACHE_TTL }).catch(() => {});
   }
   return cfg;
 }
@@ -156,12 +162,7 @@ function 組合(r, cfg) {
       原始檔: a.原始檔 || 找PDF(cfg.檔案清單, a),
     }));
 
-  // 影片每一張卡片都一樣：附件分頁裡類型是 YouTube、啟用的，照試算表的順序全放。
-  // 要換影片就去改那幾列的「啟用」，不用動程式
-  const 影片 = cfg.附件
-    .filter((a) => 是影片(a) && 有效(a.啟用))
-    .map((a) => ({ 名稱: a.名稱, 說明: a.說明, 影片: 逗號(a.檔案).map(影片ID).filter(Boolean) }))
-    .filter((a) => a.影片.length);
+  const 影片 = 介紹影片(cfg);
 
   return {
     代碼: r.代碼,
@@ -205,6 +206,43 @@ async function 影片標題(env, id) {
 }
 
 const 是影片 = (a) => String(a && a.類型 || "").trim().toUpperCase() === "YOUTUBE";
+
+// 介紹影片每一張卡片、每一個活動頁都一樣：附件分頁裡類型是 YouTube、啟用的，照試算表的順序全放。
+// 要換影片就去改那幾列的「啟用」，不用動程式
+function 介紹影片(cfg) {
+  return cfg.附件
+    .filter((a) => 是影片(a) && 有效(a.啟用))
+    .map((a) => ({ 名稱: a.名稱, 說明: a.說明, 影片: 逗號(a.檔案).map(影片ID).filter(Boolean) }))
+    .filter((a) => a.影片.length);
+}
+
+// 影片上面那段話放設定檔，跟影片的「啟用」一樣在試算表維護——換了影片，說明也在同一個地方改。
+// 一行一段；留白就不顯示
+function 影片說明們(詞) {
+  return String(文案(詞, "影片說明", {})).split("\n").map((s) => s.trim()).filter(Boolean);
+}
+
+// 一區影片：先放縮圖，點了才載入播放器（card.html、event.html 裡的程式負責）。
+// 影片們是 [{ 名稱, 說明, 影片: [YouTube ID…] }]，說明們是影片上面那幾段話
+function 影片區HTML(標題, 說明們, 影片們) {
+  if (!影片們.length) return "";
+  return `
+  <div class="sec">
+    <div class="sec-h">${esc(標題)}</div>
+    ${說明們.length ? `<div class="vdesc">${說明們.map((p) => `<p>${連結化(p)}</p>`).join("")}</div>` : ""}
+    <div class="vids">${影片們.map((a) => (a.影片 || []).map((id) => `
+      <div class="vid" data-yt="${esc(id)}">
+        <div class="vbox">
+          <img src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg" alt="" loading="lazy">
+          <span class="vplay" role="button" aria-label="播放 ${esc(a.名稱 || "影片")}"></span>
+        </div>
+        ${a.名稱 || a.說明 ? `<div class="vname">${esc(a.名稱 || "")}${
+          // 說明欄可以放完整版的網址。頁面裡播放看不到 YouTube 的說明欄，連結要放在這裡才點得到
+          a.說明 ? `<span class="vs">${連結化(a.說明)}</span>` : ""}</div>` : ""}
+
+      </div>`).join("")).join("")}</div>
+  </div>`;
+}
 
 // 貼進來的可能是 youtu.be/xxx、watch?v=xxx、/embed/xxx、/shorts/xxx，
 // 後面常常還跟著 ?si= 之類的追蹤參數。只要那 11 碼
@@ -438,26 +476,9 @@ function renderCard(inv, env) {
   </div>`).join("\n");
 
   // 影片集中成一個區塊；見證附件維持原本的一份一區
-  const 影片們 = inv.影片 || [];
-  // 影片上面那段話放設定檔，跟影片的「啟用」一樣在試算表維護——換了影片，說明也在同一個地方改。
-  // 一行一段；留白就不顯示
-  const 影片說明 = String(文案(詞, "影片說明", {})).split("\n").map((s) => s.trim()).filter(Boolean);
-  const 影片區 = 開(詞, "附影片") && 影片們.length ? `
-  <div class="sec">
-    <div class="sec-h">${esc(文案(詞, "影片標題", {}))}</div>
-    ${影片說明.length ? `<div class="vdesc">${影片說明.map((p) => `<p>${連結化(p)}</p>`).join("")}</div>` : ""}
-    <div class="vids">${影片們.map((a) => (a.影片 || []).map((id) => `
-      <div class="vid" data-yt="${esc(id)}">
-        <div class="vbox">
-          <img src="https://i.ytimg.com/vi/${esc(id)}/hqdefault.jpg" alt="" loading="lazy">
-          <span class="vplay" role="button" aria-label="播放 ${esc(a.名稱 || "影片")}"></span>
-        </div>
-        ${a.名稱 || a.說明 ? `<div class="vname">${esc(a.名稱 || "")}${
-          // 說明欄可以放完整版的網址。卡片裡播放看不到 YouTube 的說明欄，連結要放在這裡才點得到
-          a.說明 ? `<span class="vs">${連結化(a.說明)}</span>` : ""}</div>` : ""}
-
-      </div>`).join("")).join("")}</div>
-  </div>` : "";
+  const 影片區 = 開(詞, "附影片")
+    ? 影片區HTML(文案(詞, "影片標題", {}), 影片說明們(詞), inv.影片 || [])
+    : "";
 
   const 附件區 = (開(詞, "附附件") ? inv.附件 || [] : []).map((a) => {
     const 頁 = a.類型 === "圖片集" && Array.isArray(a.檔案)
@@ -552,6 +573,75 @@ function 找IG圖(e, cfg) {
   return 解析檔案(e.海報, cfg.海報清單);
 }
 
+// 這場活動的見證檔。「見證檔」欄有填就照填的（檔案 ID、分享連結或檔名開頭，逗號分開）；
+// 沒填就找見證資料夾裡檔名帶這場日期的 Word 檔，例如「黃柏翰FB專頁定稿(20261024).docx」
+function 找見證(e, cfg) {
+  const 清單 = (cfg.見證清單 || []).filter((f) => /\.docx$/i.test(f.name));
+
+  const 指定 = 逗號(e.見證檔);
+  if (指定.length) {
+    return 指定
+      .map((v) => 解析檔案(v, 清單))
+      .filter(Boolean)
+      .map((id) => 清單.find((f) => f.id === id) || { id, name: "" });
+  }
+
+  const 日期 = String(e.海報活動日期 || "").trim().replace(/-/g, "");
+  if (!日期) return [];
+  return 清單.filter((f) => {
+    const 檔名日期們 = [...f.name.matchAll(/(20\d{2})[-.]?(\d{2})[-.]?(\d{2})/g)].map((m) => m[1] + m[2] + m[3]);
+    return 檔名日期們.includes(日期);
+  });
+}
+
+// 回傳每一篇見證的段落（docx段落 的格式）。讀不到的那篇就跳過，不讓整頁打不開
+async function 讀見證們(e, cfg, env) {
+  const 結果 = [];
+  for (const f of 找見證(e, cfg)) {
+    try {
+      const 段落們 = await 見證內容(f, env);
+      if (段落們.length) 結果.push(段落們);
+    } catch (err) {
+      console.error("見證檔讀不到", f.id, f.name, err && err.message);
+    }
+  }
+  return 結果;
+}
+
+// Word 檔轉好的段落存三十天。快取名稱帶檔案的修改時間，檔案一改就會重新轉
+async function 見證內容(f, env) {
+  const key = `wit:${f.id}:${f.modifiedTime || ""}`;
+  if (env.CACHE) {
+    const hit = await env.CACHE.get(key, "json");
+    if (hit) return hit;
+  }
+
+  const res = await fetchFile(env, f.id);
+  if (!res.ok) throw new Error(`下載失敗 ${res.status}`);
+  const 段落們 = await docx段落(await res.arrayBuffer());
+
+  if (env.CACHE) {
+    await env.CACHE.put(key, JSON.stringify(段落們), { expirationTtl: 60 * 60 * 24 * 30 }).catch(() => {});
+  }
+  return 段落們;
+}
+
+function 見證HTML(段落們) {
+  return 段落們.map((s) => {
+    const 字 = esc(s.文字).replace(/\n/g, "<br>");
+    if (s.級 === 1) return `<h2 class="w1">${字}</h2>`;
+    if (s.級 === 2) return `<h3 class="w2">${字}</h3>`;
+    if (s.級 === 3) return `<h4 class="w3">${字}</h4>`;
+    return `<p>${字}</p>`;
+  }).join("\n");
+}
+
+// 活動分頁「影片」欄填的 YouTube 網址（逗號分開），一部一區。名稱去 YouTube 問
+async function 這場的影片(e, env) {
+  const ids = 逗號(e.影片).map(影片ID).filter(Boolean);
+  return Promise.all(ids.map(async (id) => ({ 名稱: await 影片標題(env, id), 說明: "", 影片: [id] })));
+}
+
 export async function eventPage(代號, env) {
   const cfg = await loadConfig(env);
   const e = cfg.活動.find((x) => x.活動代號 === 代號);
@@ -559,19 +649,35 @@ export async function eventPage(代號, env) {
 
   const 海報 = 解析檔案(e.海報, cfg.海報清單);
   const 站台 = env.SITE_ORIGIN || "";
-  const 日期 = String(e.海報活動日期 || "").trim();
-  const 結束了 = 日期 && 日期 < 台北日期();
+  const 結束了 = 過去了(e);
+
+  // 活動回顧：活動過了，又有見證或這場的影片，同一個網址就改成回顧。
+  // 見證只在活動過後才找——檔名日期對到的是這場的見證，活動前不會有
+  const 見證們 = 結束了 ? await 讀見證們(e, cfg, env) : [];
+  const 活動影片們 = await 這場的影片(e, env);
+  const 回顧 = 結束了 && (見證們.length > 0 || 活動影片們.length > 0);
+
+  // 預覽說明放第一篇見證的題目；沒有見證就放日期
+  const 見證題目 = 見證們.length ? (見證們[0].find((s) => s.級 === 1) || 見證們[0][0]).文字 : "";
+  const 名稱 = 回顧 ? `活動回顧｜${e.名稱}` : e.名稱;
+
+  const 介紹 = 開(cfg.文案, "附影片")
+    ? 影片區HTML(文案(cfg.文案, "影片標題", {}), 影片說明們(cfg.文案), 介紹影片(cfg))
+    : "";
 
   const html = fill(EVENT_HTML, {
-    pageTitle: `${esc(e.名稱)}｜${esc(env.CHURCH_NAME || "")}`,
-    ogTitle: esc(e.名稱),
-    ogDesc: esc([e.日期, e.時間, e.地點].filter(Boolean).join("　")),
+    pageTitle: `${esc(名稱)}｜${esc(env.CHURCH_NAME || "")}`,
+    ogTitle: esc(名稱),
+    ogDesc: esc(見證題目 || [e.日期, e.時間, e.地點].filter(Boolean).join("　")),
     ogImage: 海報 ? `${站台}/img/${esc(海報)}` : "",
 
+    coverLabel: 回顧 ? "活動回顧" : "誠摯邀請",
     posterImg: 海報
       ? `<img class="poster" src="/img/${esc(海報)}" alt="${esc(e.名稱)}海報">`
       : "",
-    endedNote: 結束了 ? `<div class="ended">這場活動已經結束了</div>` : "",
+    endedNote: 結束了
+      ? `<div class="ended">${回顧 ? "這場活動已經結束了，下面是活動回顧" : "這場活動已經結束了"}</div>`
+      : "",
 
     name: esc(e.名稱),
     // 標語欄允許 <br> 控制斷行，跟卡片上的處理一致
@@ -580,8 +686,17 @@ export async function eventPage(代號, env) {
     time: esc(e.時間 || ""),
     place: esc(e.地點 || ""),
 
-    mapUrl: esc(e.地圖連結 || env.CHURCH_MAP || "#"),
-    mapLabel: esc(文案(cfg.文案, "地圖按鈕", {})),
+    // 活動過了就不用再找路
+    mapButton: 結束了
+      ? ""
+      : `<a class="btn btn-2" href="${esc(e.地圖連結 || env.CHURCH_MAP || "#")}" target="_blank" rel="noopener">${esc(文案(cfg.文案, "地圖按鈕", {}))}</a>`,
+
+    testimony: 見證們.map((段落們) => `
+    <div class="sec wit">
+      <div class="sec-h">見證分享</div>
+      ${見證HTML(段落們)}
+    </div>`).join(""),
+    videos: 影片區HTML("活動影片", [], 活動影片們) + 介紹,
 
     churchEn: esc(env.CHURCH_NAME_EN || ""),
     churchZh: esc(env.CHURCH_NAME || ""),
@@ -589,8 +704,14 @@ export async function eventPage(代號, env) {
     churchPhone: esc(env.CHURCH_PHONE || ""),
     churchSite: esc(教會網站(env)),
 
+    // 回顧分享出去的網址多帶 r=1：LINE 會把它當新連結重抓預覽，
+    // 不然大家看到的還是活動前分享時存下來的那張
+    recap: 回顧 ? "true" : "false",
+
     // 丟進 JS 的字串，用 JSON.stringify 才不會被引號或換行咬到
-    shareText: JSON.stringify([e.名稱, e.日期, e.時間, e.地點].filter(Boolean).join("　")),
+    shareText: JSON.stringify(回顧
+      ? `活動回顧｜${e.名稱}`
+      : [e.名稱, e.日期, e.時間, e.地點].filter(Boolean).join("　")),
 
     // 發 IG 用的圖。IG 貼文放不了可點的連結，資訊只能在圖片上
     shareImg: JSON.stringify(找IG圖(e, cfg) ? `/img/${找IG圖(e, cfg)}` : ""),
@@ -774,19 +895,35 @@ export async function adminPage(url, env) {
 
   // 活動的公開頁入口。跟「邀請參加」的勾選清單分開——
   // 那邊是「這張卡片邀哪幾場」，這邊是「把這場貼到社群」
-  const 活動列 = 啟用中(cfg.活動).filter(還沒過).map((e) => {
+  const 活動一列 = (e, 補充) => {
     const 網址 = `${站台}/e/${encodeURIComponent(e.活動代號)}`;
     return `
     <div class="evrow">
       <div>
         <div class="evname">${esc(e.名稱)}</div>
-        <div class="evdate">${esc(e.日期 || "")}</div>
+        <div class="evdate">${esc(e.日期 || "")}${補充 ? `　${esc(補充)}` : ""}</div>
       </div>
       <div class="acts">
         <a class="lnk" href="${esc(網址)}" target="_blank" rel="noopener">看公開頁</a>
       </div>
     </div>`;
-  }).join("");
+  };
+
+  const 活動列 = 啟用中(cfg.活動).filter(還沒過).map((e) => 活動一列(e, "")).join("");
+
+  // 結束了的活動，公開頁會變成活動回顧。新的排前面，只列最近 20 場；
+  // 順便標出回顧裡有什麼，見證檔還沒放進資料夾的話一眼就看得出來
+  const 回顧列 = 啟用中(cfg.活動)
+    .filter((e) => !還沒過(e))
+    .sort((a, b) => String(b.海報活動日期).localeCompare(String(a.海報活動日期)))
+    .slice(0, 20)
+    .map((e) => {
+      const 見證數 = 找見證(e, cfg).length;
+      const 影片數 = 逗號(e.影片).map(影片ID).filter(Boolean).length;
+      const 有的 = [見證數 ? `見證 ${見證數} 篇` : "", 影片數 ? `影片 ${影片數} 部` : ""].filter(Boolean);
+      return 活動一列(e, 有的.length ? 有的.join("、") : "還沒有見證或影片");
+    })
+    .join("");
 
   const 可選活動 = 啟用中(cfg.活動)
     .filter((e) => 還沒過(e) || (編輯中 && 逗號(編輯中.活動).includes(e.活動代號)));
@@ -810,12 +947,18 @@ export async function adminPage(url, env) {
   const html = fill(ADMIN_HTML, {
     count: 全部.length,
 
-    eventLinks: 活動列
+    eventLinks: (活動列
       ? `<div class="find"><h2>活動公開頁</h2>
           <p class="hint" style="margin:0 0 10px">
             沒有任何個人資訊，可以貼在粉專、社群或群組。分享的動作都在公開頁上
           </p>${活動列}</div>`
-      : "",
+      : "") + (回顧列
+      ? `<div class="find"><h2>已結束（活動回顧）</h2>
+          <p class="hint" style="margin:0 0 10px">
+            活動過後同一個網址會變成回顧：放見證全文和影片。
+            見證是把 Word 檔放進福音組 FB 專頁資料夾，檔名帶活動日期就會自動對上；影片填在活動分頁的「影片」欄
+          </p>${回顧列}</div>`
+      : ""),
     note: 說明,
     origin: esc(站台),
     from: esc(查詢),
@@ -1031,7 +1174,7 @@ async function 補欄位(env) {
   };
 
   await 確保欄位(分頁.邀請, ["稱呼", "回覆", "回覆時間"]);
-  const 活動標題 = await 確保欄位(分頁.活動, ["海報活動日期", "IG圖"]);
+  const 活動標題 = await 確保欄位(分頁.活動, ["海報活動日期", "IG圖", "影片", "見證檔"]);
 
   // 舊的活動列是手動建的，沒有機器讀得懂的日期。從中文日期欄回填一次
   const 回填 = [];

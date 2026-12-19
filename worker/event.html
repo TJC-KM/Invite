@@ -99,6 +99,40 @@ dd{margin:0;}
 .tip{
   margin:12px 0 0;font-size:.78rem;color:var(--mute);line-height:1.7;text-align:center;
 }
+
+/* ── 活動回顧的見證全文 ──
+   長輩會整篇讀完，字比頁面其他地方大一點、粗一點 */
+.wit p{margin:0 0 1em;font-size:1rem;font-weight:400;line-height:1.95;}
+.wit p:last-child{margin-bottom:0;}
+.wit h2,.wit h3,.wit h4{font-family:'Noto Serif TC',serif;line-height:1.5;text-wrap:balance;}
+.wit .w1{font-size:1.2rem;font-weight:700;margin:0 0 12px;}
+.wit .w2{font-size:1.06rem;font-weight:700;color:var(--violet);margin:22px 0 10px;}
+.wit .w3{font-size:1rem;font-weight:600;margin:18px 0 8px;}
+.wit .w1 + .w2,.wit .w1 + .w3{margin-top:0;}
+
+/* ── 影片：跟邀請卡同一套 ──
+   預設只放一張縮圖，點了才載入播放器，一進頁面就嵌播放器手機會明顯變慢 */
+.vids{display:flex;flex-direction:column;gap:14px;}
+.vid{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);}
+.vbox{position:relative;aspect-ratio:16/9;background:#0d0d12;cursor:pointer;}
+.vbox img{width:100%;height:100%;object-fit:cover;display:block;}
+.vbox iframe{width:100%;height:100%;border:0;display:block;}
+.vplay{
+  position:absolute;inset:0;margin:auto;width:58px;height:58px;border-radius:50%;
+  background:rgba(0,0,0,.55);border:2px solid rgba(255,255,255,.92);
+}
+.vplay::after{
+  content:"";position:absolute;inset:0;margin:auto;width:0;height:0;
+  border-left:17px solid #fff;border-top:11px solid transparent;border-bottom:11px solid transparent;
+  transform:translateX(3px);
+}
+.vid:hover .vplay{background:rgba(0,0,0,.72);}
+.vname{padding:11px 14px;font-size:.9rem;line-height:1.6;}
+.vname .vs{display:block;font-size:.76rem;color:var(--mute);margin-top:2px;}
+.vname a,.vdesc a{color:var(--violet);word-break:break-all;}
+.vdesc{font-size:.87rem;line-height:1.95;margin-bottom:16px;}
+.vdesc p{margin:0 0 9px;}
+.vdesc p:last-child{margin-bottom:0;}
 .foot{
   padding:18px 24px 26px;text-align:center;font-size:.74rem;color:var(--mute);
   border-top:1px solid var(--line);
@@ -124,10 +158,13 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
 }
 @media (min-width:820px){
   .wrap{max-width:900px;padding:32px 20px 60px;}
+  /* hidden 會讓下面海報的 sticky 失效，clip 不會；不認得 clip 的瀏覽器照舊用 hidden */
+  .card{overflow:clip;}
   .mid{display:grid;grid-template-columns:minmax(0,auto) minmax(320px,1fr);}
   /* 欄位要指定死。不指定的話，沒有海報的活動只剩一個子元素，
      它會落到第一欄，右邊那半就空在那裡 */
-  .poster{grid-column:1;width:360px;align-self:start;}
+  /* 回顧的見證很長，捲下去時海報跟著留在左邊，不會只剩一片空白 */
+  .poster{grid-column:1;width:360px;align-self:start;position:sticky;top:20px;}
   .info{grid-column:2;min-width:0;}
   .mid:has(.poster) .info{border-left:1px solid var(--line);}
   .info .sec:first-child{border-top:0;}
@@ -153,7 +190,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
     <div class="cover">
       <div class="en">{{churchEn}}</div>
       <div class="zh">{{churchZh}}</div>
-      <div class="dawn">誠摯邀請</div>
+      <div class="dawn">{{coverLabel}}</div>
     </div>
 
     <div class="mid">
@@ -176,11 +213,14 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
       <div class="cta">
         <button class="btn btn-1" id="share" type="button">分享這個活動</button>
         <button class="btn btn-2" id="saveImg" type="button" hidden>分享（IG 用）</button>
-        <a class="btn btn-2" href="{{mapUrl}}" target="_blank" rel="noopener">{{mapLabel}}</a>
+        {{mapButton}}
         <a class="btn btn-2" href="tel:{{churchPhone}}">打電話問教會</a>
       </div>
       <p class="tip" id="tip" hidden></p>
     </div>
+
+    {{testimony}}
+    {{videos}}
 
     </div><!-- /info -->
     </div><!-- /mid -->
@@ -199,12 +239,13 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
   "use strict";
   var btn = document.getElementById("share");
   var toast = document.getElementById("toast");
-  var 網址 = location.href.split("#")[0];
 
   // 分享或複製出去的網址帶上 LINE 的官方參數：對方從 LINE 點開時，
   // 會用手機的預設瀏覽器而不是 LINE 內建的——那裡才有分享面板。
-  // 其他平台會忽略這個參數，不影響
-  var 外開 = 網址 + (網址.indexOf("?") >= 0 ? "&" : "?") + "openExternalBrowser=1";
+  // 其他平台會忽略這個參數，不影響。
+  // 活動回顧再多帶 r=1，LINE 才會重抓預覽，不然顯示的是活動前分享時存下來的那張
+  var 回顧 = {{recap}};
+  var 外開 = location.origin + location.pathname + "?" + (回顧 ? "r=1&" : "") + "openExternalBrowser=1";
   var 文字 = {{shareText}};
 
   function say(msg){
@@ -273,6 +314,21 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
     } else {
       複製();
     }
+  });
+
+  /* ── 影片：點了才載入播放器，跟邀請卡一樣 ──
+     用 youtube-nocookie：還沒點之前，YouTube 不會知道有人開過這一頁 */
+  document.addEventListener("click", function(e){
+    var box = e.target.closest ? e.target.closest(".vbox") : null;
+    if (!box || box.querySelector("iframe")) return;
+    var id = box.parentNode.getAttribute("data-yt");
+    if (!id) return;
+    var f = document.createElement("iframe");
+    f.src = "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&rel=0";
+    f.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+    f.setAttribute("allowfullscreen", "");
+    box.innerHTML = "";
+    box.appendChild(f);
   });
 })();
 </script>

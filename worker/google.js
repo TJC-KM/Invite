@@ -186,7 +186,7 @@ export async function listFolder(env, folderId) {
   // 少了這兩個參數 Drive 會回傳空清單而且不報錯——很難查的一種錯
   const url =
     `https://www.googleapis.com/drive/v3/files?q=${q}` +
-    `&fields=files(id,name,mimeType,size)&orderBy=name&pageSize=200` +
+    `&fields=files(id,name,mimeType,size,modifiedTime)&orderBy=name&pageSize=200` +
     `&supportsAllDrives=true&includeItemsFromAllDrives=true`;
 
   const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
@@ -197,7 +197,8 @@ export async function listFolder(env, folderId) {
 
 export async function fetchFile(env, fileId) {
   const token = await getAccessToken(env);
-  return fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
+  // 見證檔在「共用雲端硬碟」裡，要加 supportsAllDrives 才讀得到
+  return fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, {
     headers: { authorization: `Bearer ${token}` },
   });
 }

@@ -29,7 +29,11 @@
 
     // 心得回饋（第二套系統，另一份試算表、另一個資料夾）
     "FEEDBACK_SHEET_ID": "16FbxB-og9tcvrWoRATbq5y7njE1RFicBlY5CVTYbXg0",
-    "FEEDBACK_FOLDER": "18xF4E-3RRIgxah_WSfS5aaiWul6Nj12r"
+    "FEEDBACK_FOLDER": "18xF4E-3RRIgxah_WSfS5aaiWul6Nj12r",
+
+    // 活動回顧的見證：黎明寶庫「福音組專用／黎明福音組FB專頁」。
+    // 放 Word 檔，檔名帶活動日期（20261024）就會自動對上那場活動
+    "TESTIMONY_FOLDER": "1BuXWTeYP9mWkQFfveSH6rcq742seFuFw"
   },
 
   // 服務帳戶金鑰不放這裡（這個檔案會進 git）：
