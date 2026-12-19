@@ -91,14 +91,7 @@ dd{margin:0;}
   font-family:inherit;width:100%;transition:opacity .15s;
 }
 .btn:hover{opacity:.86;}
-.btn-1{background:var(--violet);color:#fff;}
-:root[data-theme="dark"] .btn-1{color:#17141f;}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn-1{color:#17141f;}}
 .btn-2{border-color:var(--line);color:var(--ink);background:var(--surface);}
-
-.tip{
-  margin:12px 0 0;font-size:.78rem;color:var(--mute);line-height:1.7;text-align:center;
-}
 
 /* ── 活動回顧的見證全文 ──
    長輩會整篇讀完，字比頁面其他地方大一點、粗一點 */
@@ -139,12 +132,6 @@ dd{margin:0;}
 }
 .foot a{color:inherit;text-decoration:underline;text-underline-offset:3px;}
 .foot a:hover{color:var(--violet);}
-.toast{
-  position:fixed;left:50%;bottom:26px;transform:translateX(-50%);
-  background:var(--violet);color:#fff;border-radius:8px;padding:9px 18px;
-  font-size:.86rem;opacity:0;transition:opacity .18s;pointer-events:none;
-}
-.toast.on{opacity:1;}
 a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-offset:2px;}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
 /* ── 平板與桌機 ──
@@ -171,10 +158,6 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
   .sec{padding:26px 28px;}
   h1{font-size:1.45rem;}
   .cover{padding:28px 28px 30px;}
-  /* 四顆按鈕直排會拖得很長，排成兩排 */
-  .cta{flex-direction:row;flex-wrap:wrap;}
-  .cta .btn{flex:1 1 180px;}
-  .tip{text-align:left;}
 }
 @media (min-width:1100px){
   .wrap{max-width:1020px;}
@@ -209,15 +192,7 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
       </dl>
     </div>
 
-    <div class="sec">
-      <div class="cta">
-        <button class="btn btn-1" id="share" type="button">分享這個活動</button>
-        <button class="btn btn-2" id="saveImg" type="button" hidden>分享（IG 用）</button>
-        {{mapButton}}
-        <a class="btn btn-2" href="tel:{{churchPhone}}">打電話問教會</a>
-      </div>
-      <p class="tip" id="tip" hidden></p>
-    </div>
+    {{mapSection}}
 
     {{testimony}}
     {{videos}}
@@ -232,89 +207,9 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
   </div>
 </div>
 
-<div class="toast" id="toast">已複製連結</div>
-
 <script>
 (function(){
   "use strict";
-  var btn = document.getElementById("share");
-  var toast = document.getElementById("toast");
-
-  // 分享或複製出去的網址帶上 LINE 的官方參數：對方從 LINE 點開時，
-  // 會用手機的預設瀏覽器而不是 LINE 內建的——那裡才有分享面板。
-  // 其他平台會忽略這個參數，不影響。
-  // 活動回顧再多帶 r=1，LINE 才會重抓預覽，不然顯示的是活動前分享時存下來的那張
-  var 回顧 = {{recap}};
-  var 外開 = location.origin + location.pathname + "?" + (回顧 ? "r=1&" : "") + "openExternalBrowser=1";
-  var 文字 = {{shareText}};
-
-  function say(msg){
-    toast.textContent = msg;
-    toast.classList.add("on");
-    setTimeout(function(){ toast.classList.remove("on"); }, 1600);
-  }
-
-  function 複製(){
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(外開).then(
-        function(){ say("已複製連結"); },
-        function(){ say("請長按網址列複製"); }
-      );
-    } else {
-      say("請長按網址列複製");
-    }
-  }
-
-  // IG 的貼文放不了可點的連結，所以宣傳只能靠圖片。
-  // 手機支援分享檔案就叫出分享面板（IG 會在裡面），否則直接下載
-  var 圖 = {{shareImg}};
-  var 圖名 = {{shareImgName}};
-  var imgBtn = document.getElementById("saveImg");
-  if (圖) imgBtn.hidden = false;
-
-  imgBtn.addEventListener("click", function(){
-    imgBtn.disabled = true;
-    var 原字 = imgBtn.textContent;
-    imgBtn.textContent = "準備中…";
-
-    fetch(圖)
-      .then(function(r){ return r.blob(); })
-      .then(function(blob){
-        var file = new File([blob], 圖名, { type: blob.type || "image/jpeg" });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          return navigator.share({ files: [file], text: 文字 });
-        }
-        // LINE 的內建瀏覽器沒有分享 API，下載也常被擋。
-        // 開新分頁最可靠——長按（電腦是右鍵）就能存圖
-        window.open(圖, "_blank", "noopener");
-        say("長按圖片即可儲存，再到 IG 發布");
-      })
-      .catch(function(){ say("圖片取得失敗，請稍後再試"); })
-      .then(function(){
-        imgBtn.disabled = false;
-        imgBtn.textContent = 原字;
-      });
-  });
-
-  // 沒有分享 API 的環境（LINE 內建瀏覽器就是）先講清楚，不要讓人以為壞了
-  if (!navigator.share) {
-    var tip = document.getElementById("tip");
-    tip.textContent = /Line\//i.test(navigator.userAgent)
-      ? "在 LINE 裡只能複製連結。想直接分享，請點右上角選單選「用其他瀏覽器開啟」"
-      : "這個瀏覽器不支援直接分享，按下去會複製連結";
-    tip.hidden = false;
-  }
-
-  btn.addEventListener("click", function(){
-    // 手機：交給系統的分享面板，LINE、FB、訊息都在裡面。
-    // 桌機大多不支援，就退成複製連結
-    if (navigator.share) {
-      navigator.share({ title: document.title, text: 文字, url: 外開 })
-        .catch(function(){ /* 使用者取消，不必處理 */ });
-    } else {
-      複製();
-    }
-  });
 
   /* ── 影片：點了才載入播放器，跟邀請卡一樣 ──
      用 youtube-nocookie：還沒點之前，YouTube 不會知道有人開過這一頁 */

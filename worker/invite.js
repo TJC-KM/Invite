@@ -556,23 +556,6 @@ function renderCard(inv, env) {
    公開活動頁　—— 給社群分享用，一個人的資料都沒有
    ──────────────────────────────────────────────── */
 
-// IG 版的圖。優先用「IG圖」欄，沒填就到海報資料夾找同一天、檔名帶 IG 的檔案，
-// 再沒有就退回海報原圖——至少有東西可以發，只是比例可能被 IG 裁掉
-function 找IG圖(e, cfg) {
-  const 指定 = 解析檔案(e.IG圖, cfg.海報清單);
-  if (指定) return 指定;
-
-  const 日期 = String(e.海報活動日期 || "").trim();
-  if (日期) {
-    const f = (cfg.海報清單 || []).find(
-      (x) => x.mimeType?.startsWith("image/") &&
-             x.name.startsWith(日期) && /ig/i.test(x.name)
-    );
-    if (f) return f.id;
-  }
-  return 解析檔案(e.海報, cfg.海報清單);
-}
-
 // 這場活動的見證檔。「見證檔」欄有填就照填的（檔案 ID、分享連結或檔名開頭，逗號分開）；
 // 沒填就找見證資料夾裡檔名帶這場日期的 Word 檔，例如「黃柏翰FB專頁定稿(20261024).docx」
 function 找見證(e, cfg) {
@@ -686,10 +669,13 @@ export async function eventPage(代號, env) {
     time: esc(e.時間 || ""),
     place: esc(e.地點 || ""),
 
-    // 活動過了就不用再找路
-    mapButton: 結束了
-      ? ""
-      : `<a class="btn btn-2" href="${esc(e.地圖連結 || env.CHURCH_MAP || "#")}" target="_blank" rel="noopener">${esc(文案(cfg.文案, "地圖按鈕", {}))}</a>`,
+    // 活動過了就不用再找路，整區拿掉
+    mapSection: 結束了 ? "" : `
+    <div class="sec">
+      <div class="cta">
+        <a class="btn btn-2" href="${esc(e.地圖連結 || env.CHURCH_MAP || "#")}" target="_blank" rel="noopener">${esc(文案(cfg.文案, "地圖按鈕", {}))}</a>
+      </div>
+    </div>`,
 
     testimony: 見證們.map((段落們) => `
     <div class="sec wit">
@@ -703,19 +689,6 @@ export async function eventPage(代號, env) {
     churchAddress: esc(env.CHURCH_ADDRESS || ""),
     churchPhone: esc(env.CHURCH_PHONE || ""),
     churchSite: esc(教會網站(env)),
-
-    // 回顧分享出去的網址多帶 r=1：LINE 會把它當新連結重抓預覽，
-    // 不然大家看到的還是活動前分享時存下來的那張
-    recap: 回顧 ? "true" : "false",
-
-    // 丟進 JS 的字串，用 JSON.stringify 才不會被引號或換行咬到
-    shareText: JSON.stringify(回顧
-      ? `活動回顧｜${e.名稱}`
-      : [e.名稱, e.日期, e.時間, e.地點].filter(Boolean).join("　")),
-
-    // 發 IG 用的圖。IG 貼文放不了可點的連結，資訊只能在圖片上
-    shareImg: JSON.stringify(找IG圖(e, cfg) ? `/img/${找IG圖(e, cfg)}` : ""),
-    shareImgName: JSON.stringify(`${String(e.名稱 || "活動").replace(/[\/:*?"<>|]/g, "")}.jpg`),
   });
 
   return new Response(html, {
@@ -895,8 +868,10 @@ export async function adminPage(url, env) {
 
   // 活動的公開頁入口。跟「邀請參加」的勾選清單分開——
   // 那邊是「這張卡片邀哪幾場」，這邊是「把這場貼到社群」
+  // 結束了的活動網址多帶 r=1：LINE 會當成新連結重抓預覽，
+  // 不然活動前就分享過的話，LINE 顯示的還是那時候存下來的邀請預覽
   const 活動一列 = (e, 補充) => {
-    const 網址 = `${站台}/e/${encodeURIComponent(e.活動代號)}`;
+    const 網址 = `${站台}/e/${encodeURIComponent(e.活動代號)}${還沒過(e) ? "" : "?r=1"}`;
     return `
     <div class="evrow">
       <div>
@@ -950,13 +925,14 @@ export async function adminPage(url, env) {
     eventLinks: (活動列
       ? `<div class="find"><h2>活動公開頁</h2>
           <p class="hint" style="margin:0 0 10px">
-            沒有任何個人資訊，可以貼在粉專、社群或群組。分享的動作都在公開頁上
+            沒有任何個人資訊，可以貼在粉專、社群或群組。按「看公開頁」打開，再從網址列複製連結貼出去
           </p>${活動列}</div>`
       : "") + (回顧列
       ? `<div class="find"><h2>已結束（活動回顧）</h2>
           <p class="hint" style="margin:0 0 10px">
             活動過後同一個網址會變成回顧：放見證全文和影片。
-            見證是把 Word 檔放進福音組 FB 專頁資料夾，檔名帶活動日期就會自動對上；影片填在活動分頁的「影片」欄
+            見證是把 Word 檔放進福音組 FB 專頁資料夾，檔名帶活動日期就會自動對上；影片填在活動分頁的「影片」欄。
+            這裡的連結後面帶 ?r=1，貼到 LINE 才會顯示回顧的預覽，複製時要整串一起
           </p>${回顧列}</div>`
       : ""),
     note: 說明,
@@ -1174,7 +1150,7 @@ async function 補欄位(env) {
   };
 
   await 確保欄位(分頁.邀請, ["稱呼", "回覆", "回覆時間"]);
-  const 活動標題 = await 確保欄位(分頁.活動, ["海報活動日期", "IG圖", "影片", "見證檔"]);
+  const 活動標題 = await 確保欄位(分頁.活動, ["海報活動日期", "影片", "見證檔"]);
 
   // 舊的活動列是手動建的，沒有機器讀得懂的日期。從中文日期欄回填一次
   const 回填 = [];
