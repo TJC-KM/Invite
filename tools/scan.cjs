@@ -21,7 +21,7 @@ const 不用管 = new Set((
   "String Number Math Date JSON Object Array Promise Response Request Headers URL URLSearchParams " +
   "Set Map Error TypeError fetch encodeURIComponent decodeURIComponent parseInt parseFloat isNaN " +
   "atob btoa crypto caches TextEncoder TextDecoder Uint8Array console setTimeout clearTimeout Boolean RegExp " +
-  "Blob DecompressionStream " +
+  "Blob DecompressionStream DataView " +
   "if for while switch return catch function typeof new await async import export"
 ).split(" "));
 

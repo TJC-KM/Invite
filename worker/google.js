@@ -195,11 +195,12 @@ export async function listFolder(env, folderId) {
   return data.files || [];
 }
 
-export async function fetchFile(env, fileId) {
+// 範圍填 "bytes=起-迄" 就只抓那一段
+export async function fetchFile(env, fileId, 範圍) {
   const token = await getAccessToken(env);
   // 見證檔在「共用雲端硬碟」裡，要加 supportsAllDrives 才讀得到
   return fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, {
-    headers: { authorization: `Bearer ${token}` },
+    headers: { authorization: `Bearer ${token}`, ...(範圍 && { range: 範圍 }) },
   });
 }
 

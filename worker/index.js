@@ -7,7 +7,7 @@
 //
 // 加新功能前先看一眼這裡：路徑衝到了會很難查
 
-import { 卡片, eventPage, adminPage, api, rsvp, imageProxy, thumbProxy } from "./invite.js";
+import { 卡片, eventPage, adminPage, api, rsvp, imageProxy, thumbProxy, 見證圖片 } from "./invite.js";
 import { 回饋路由 } from "./feedback.js";
 import { notFound, 忙碌頁, 解碼, CODE_RE, 教會網站 } from "./lib.js";
 
@@ -45,6 +45,11 @@ async function 分派(request, env, ctx) {
   // PDF 第一頁的預覽圖
   if (path.startsWith("thumb/")) {
     return thumbProxy(path.slice(6), env, ctx);
+  }
+
+  // 見證 Word 檔裡的圖片
+  if (path.startsWith("wit/")) {
+    return 見證圖片(path.slice(4), env, ctx);
   }
 
   // 公開活動頁。沒有任何個人資訊，可以貼到粉專、社群、群組

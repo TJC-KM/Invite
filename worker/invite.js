@@ -9,7 +9,7 @@ import EVENT_HTML from "./event.html";
 import { readSheet, updateCell, appendRow, listFolder, fetchFile, thumbnailUrl,
          標題列, 寫標題列, appendRows, 分頁們, 新增分頁, 刪除列 } from "./google.js";
 import { fill, esc, json, notFound, isPreviewBot, 欄名, 產生代碼, 台北時間, 台北日期, 時間鍵, 代入, 連結化, CODE_RE, 教會網站 } from "./lib.js";
-import { docx段落 } from "./docx.js";
+import { docx段落, docx圖片 } from "./docx.js";
 
 /* ── 對外的入口 ─────────────────────────────────
    index.js 只認得路徑，剩下的都在這個檔案裡
@@ -583,7 +583,9 @@ async function 讀見證們(e, cfg, env) {
   for (const f of 找見證(e, cfg)) {
     try {
       const 段落們 = await 見證內容(f, env);
-      if (段落們.length) 結果.push(段落們);
+      if (段落們.length) {
+        結果.push(段落們.map((s, n) => (s.圖 ? { ...s, 網址: `/wit/${f.id}/${檔案版本(f)}/${n}` } : s)));
+      }
     } catch (err) {
       console.error("見證檔讀不到", f.id, f.name, err && err.message);
     }
@@ -592,8 +594,12 @@ async function 讀見證們(e, cfg, env) {
 }
 
 // Word 檔轉好的段落存三十天。快取名稱帶檔案的修改時間，檔案一改就會重新轉
+const 檔案版本 = (f) => String(f.modifiedTime || "").replace(/\D/g, "") || "0";
+// 段落的格式改了就換號碼（v2：多了圖片），不然會讀到以前存的、沒有圖片的
+const 見證快取鍵 = (id, 版本) => `wit:v2:${id}:${版本}`;
+
 async function 見證內容(f, env) {
-  const key = `wit:${f.id}:${f.modifiedTime || ""}`;
+  const key = 見證快取鍵(f.id, 檔案版本(f));
   if (env.CACHE) {
     const hit = await env.CACHE.get(key, "json");
     if (hit) return hit;
@@ -609,14 +615,105 @@ async function 見證內容(f, env) {
   return 段落們;
 }
 
+// 見證裡的一張圖：/wit/<檔案 ID>/<版本>/<第幾段>。
+// 只給得出「某一場活動的見證」裡的圖，不能拿來讀別的檔案
+export async function 見證圖片(path, env, ctx) {
+  const 沒有 = () => new Response("Not found", { status: 404 });
+  const m = path.match(/^([\w-]{10,})\/(\d+)\/(\d+)$/);
+  if (!m) return 沒有();
+  const [, id, 版本, n] = m;
+
+  const cache = caches.default;
+  const key = new Request(`https://wit.local/${id}/${版本}/${n}`);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+
+  // 頁面打開時已經轉好存著了。剛好過期才重新轉
+  let 段落們 = env.CACHE ? await env.CACHE.get(見證快取鍵(id, 版本), "json") : null;
+  if (!段落們) {
+    const cfg = await loadConfig(env);
+    const f = cfg.活動.filter(過去了).flatMap((e) => 找見證(e, cfg)).find((x) => x.id === id);
+    if (!f || 檔案版本(f) !== 版本) return 沒有();
+    段落們 = await 見證內容(f, env);
+  }
+  const 圖 = (段落們[n] || {}).圖;
+  if (!圖) return 沒有();
+
+  const res = await fetchFile(env, id, `bytes=${圖.起}-${圖.起 + 圖.大小 - 1}`);
+  if (!res.ok) return new Response("圖片讀不到", { status: 502 });
+  let 片段 = new Uint8Array(await res.arrayBuffer());
+  // 206 是只給那一段；200 代表整份都給了，自己切
+  if (res.status !== 206) 片段 = 片段.subarray(圖.起, 圖.起 + 圖.大小);
+
+  const 好的 = await docx圖片(片段, 圖.壓縮法).catch(() => null);
+  if (!好的) return 沒有();
+
+  const 回 = new Response(好的.資料, {
+    headers: { "content-type": 好的.類型, "cache-control": "public, max-age=86400" },
+  });
+  ctx.waitUntil(cache.put(key, 回.clone()));
+  return 回;
+}
+
 function 見證HTML(段落們) {
   return 段落們.map((s) => {
+    if (s.圖) return `<img src="${esc(s.網址)}" alt="見證圖片" loading="lazy">`;
     const 字 = esc(s.文字).replace(/\n/g, "<br>");
     if (s.級 === 1) return `<h2 class="w1">${字}</h2>`;
     if (s.級 === 2) return `<h3 class="w2">${字}</h3>`;
     if (s.級 === 3) return `<h4 class="w3">${字}</h4>`;
     return `<p>${字}</p>`;
   }).join("\n");
+}
+
+// 見證太長，一次全部攤開手機要捲很久，所以切成一頁一頁。
+// 盡量在標題的地方換頁；一節太長才在小標題或段落之間切，不會切在段落中間，標題也不會落在頁尾
+function 分頁見證(段落們) {
+  const 頁們 = [];
+  let 頁 = [];
+  let 字數 = 0;
+  for (const s of 段落們) {
+    const 長 = s.圖 ? 150 : s.文字.length; // 一張圖大約佔 150 字的高度
+    const 前 = 頁[頁.length - 1];
+    // 標題不能落在頁尾；圖下面的短句多半是圖說，要跟圖同一頁
+    const 不能分開 = 前 && (前.級 > 0 || (前.圖 && s.級 === 0 && 長 < 60));
+    const 該換頁 =
+      s.級 === 1 || s.級 === 2 ? 字數 >= 300 :
+      s.級 === 3 ? 字數 >= 500 :
+      字數 + 長 > 1000;
+    if (前 && !不能分開 && 該換頁) {
+      頁們.push(頁);
+      頁 = [];
+      字數 = 0;
+    }
+    頁.push(s);
+    字數 += 長;
+  }
+  // 最後只剩一兩段就併回前一頁，免得按了下一頁只看到兩行
+  if (頁們.length && 字數 < 200) 頁們[頁們.length - 1].push(...頁);
+  else if (頁.length) 頁們.push(頁);
+  return 頁們;
+}
+
+function 見證區HTML(段落們) {
+  const 頁們 = 分頁見證(段落們);
+  if (頁們.length < 2) {
+    return `
+    <div class="sec wit">
+      <div class="sec-h">見證分享</div>
+      ${見證HTML(段落們)}
+    </div>`;
+  }
+  return `
+    <div class="sec wit">
+      <div class="sec-h">見證分享</div>
+      ${頁們.map((頁, i) => `<div class="pg${i === 0 ? " on" : ""}">${見證HTML(頁)}</div>`).join("\n")}
+      <div class="pgnav">
+        <button type="button" class="btn btn-2 pgprev" disabled>上一頁</button>
+        <span class="pgno" aria-live="polite">1 / ${頁們.length}</span>
+        <button type="button" class="btn pgnext">下一頁</button>
+      </div>
+    </div>`;
 }
 
 // 活動分頁「影片」欄填的 YouTube 網址（逗號分開），一部一區。名稱去 YouTube 問
@@ -641,7 +738,7 @@ export async function eventPage(代號, env) {
   const 回顧 = 結束了 && (見證們.length > 0 || 活動影片們.length > 0);
 
   // 預覽說明放第一篇見證的題目；沒有見證就放日期
-  const 見證題目 = 見證們.length ? (見證們[0].find((s) => s.級 === 1) || 見證們[0][0]).文字 : "";
+  const 見證題目 = 見證們.length ? (見證們[0].find((s) => s.級 === 1) || 見證們[0].find((s) => s.文字) || {}).文字 : "";
   const 名稱 = 回顧 ? `活動回顧｜${e.名稱}` : e.名稱;
 
   const 介紹 = 開(cfg.文案, "附影片")
@@ -677,11 +774,7 @@ export async function eventPage(代號, env) {
       </div>
     </div>`,
 
-    testimony: 見證們.map((段落們) => `
-    <div class="sec wit">
-      <div class="sec-h">見證分享</div>
-      ${見證HTML(段落們)}
-    </div>`).join(""),
+    testimony: 見證們.map(見證區HTML).join(""),
     videos: 影片區HTML("活動影片", [], 活動影片們) + 介紹,
 
     churchEn: esc(env.CHURCH_NAME_EN || ""),

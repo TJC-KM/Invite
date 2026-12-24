@@ -12,6 +12,7 @@
 <meta name="twitter:card" content="summary_large_image">
 
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;700&family=Noto+Sans+TC:wght@300;400;500&family=JetBrains+Mono:wght@600&display=swap">
+<script>document.documentElement.className = "js";</script>
 <style>
 :root{
   --paper:#f7f5fa; --surface:#ffffff; --line:#e2dded;
@@ -102,6 +103,23 @@ dd{margin:0;}
 .wit .w2{font-size:1.06rem;font-weight:700;color:var(--violet);margin:22px 0 10px;}
 .wit .w3{font-size:1rem;font-weight:600;margin:18px 0 8px;}
 .wit .w1 + .w2,.wit .w1 + .w3{margin-top:0;}
+/* 小圖維持原大小，大圖縮到欄寬；直拍的照片在電腦上不要高過一個螢幕 */
+.wit img{display:block;max-width:100%;max-height:85vh;height:auto;margin:0 auto 1em;border-radius:8px;}
+/* 分頁：全文都在頁面裡，只顯示翻到的那一頁。JavaScript 沒跑起來或列印時就整篇顯示 */
+.pg > :first-child{margin-top:0;}
+.pg + .pg{margin-top:1em;}
+.pgnav{display:none;}
+.js .pg{margin-top:0;}
+.js .pg:not(.on){display:none;}
+.js .pgnav{display:flex;align-items:center;gap:12px;margin-top:24px;}
+.pgnav .btn{flex:1;width:auto;min-height:52px;font-size:1.05rem;}
+.pgnext{background:var(--violet);color:var(--surface);}
+.pgnav .btn:disabled{opacity:.35;cursor:default;}
+.pgno{flex:none;min-width:3.6em;text-align:center;font-size:1rem;font-weight:400;color:var(--mute);}
+@media print{
+  .js .pg:not(.on){display:block;}
+  .js .pgnav{display:none;}
+}
 
 /* ── 影片：跟邀請卡同一套 ──
    預設只放一張縮圖，點了才載入播放器，一進頁面就嵌播放器手機會明顯變慢 */
@@ -224,6 +242,28 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--violet);outline-off
     f.setAttribute("allowfullscreen", "");
     box.innerHTML = "";
     box.appendChild(f);
+  });
+
+  /* ── 見證翻頁 ──
+     翻頁後捲回見證開頭，不然會停在新一頁的最下面。一頁有好幾篇見證時各翻各的 */
+  Array.prototype.forEach.call(document.querySelectorAll(".pgnav"), function(nav){
+    var sec = nav.parentNode;
+    var pages = sec.querySelectorAll(".pg");
+    var prev = nav.querySelector(".pgprev");
+    var next = nav.querySelector(".pgnext");
+    var now = 0;
+    function go(n){
+      if (n < 0 || n >= pages.length) return;
+      pages[now].classList.remove("on");
+      now = n;
+      pages[now].classList.add("on");
+      nav.querySelector(".pgno").textContent = (now + 1) + " / " + pages.length;
+      prev.disabled = now === 0;
+      next.disabled = now === pages.length - 1;
+      sec.scrollIntoView();
+    }
+    prev.addEventListener("click", function(){ go(now - 1); });
+    next.addEventListener("click", function(){ go(now + 1); });
   });
 })();
 </script>
